@@ -8,9 +8,10 @@ const {version} = JSON.parse(readFileSync(new URL('../package.json',import.meta.
 const refs = ['refs/heads/main', 'refs/tags/v'+version]
 const expected = new Map(refs.map(ref => [ref,git('rev-parse','--verify',ref)]))
 const github = 'https://github.com/Shaba-Roverhu/dsh-web-annotator.git'
-const nas = 'https://example.invalid/mirror/dsh-web-annotator.git'
-if (git('remote','get-url','origin') !== github || git('remote','get-url','nas') !== nas ||
-    git('remote','get-url','--push','--all','origin') !== [github,nas].join('\n')) {
+const mirror = process.env.MIRROR_REMOTE_URL
+if (!mirror) throw Error('Set MIRROR_REMOTE_URL to the private mirror repository URL. See README.')
+if (git('remote','get-url','origin') !== github || git('remote','get-url','nas') !== mirror ||
+    git('remote','get-url','--push','--all','origin') !== [github,mirror].join('\n')) {
   throw Error('Expected GitHub fetch and two push URLs. See README.')
 }
 for (const remote of ['origin','nas']) {
