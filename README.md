@@ -111,25 +111,3 @@ npm run check   # 检查生成物、语法和测试
 ```
 
 插件依赖 DSH 内部的浏览器标签标记和图片附件接口。升级 DSH 后，建议用[示例页](#用示例页练习)复测选取、截图、取消和加入草稿。
-
-### GitHub 主仓与私有镜像
-
-GitHub 是唯一合并入口。维护者的工作副本通过两个 push URL 同步，`git push origin main` 依次推送到 GitHub 与一个私有镜像仓库。镜像地址不写入仓库，由维护者在本机配置。这不是服务器自动镜像：网页端合并或其他机器推送后，需在已配置的工作副本执行 `git pull --ff-only origin main`，再执行 `git push origin main`。两次推送不是原子操作，失败请分别检查，切勿强推覆盖。
-
-仅维护者需要配置双推送。使用 HTTPS 全新克隆后，确认拥有两个仓库的写入权限，再在新副本中执行一次：
-
-```sh
-git remote add nas <私有镜像仓库地址>
-git remote set-url --add --push origin https://github.com/Shaba-Roverhu/dsh-web-annotator.git
-git remote set-url --add --push origin <私有镜像仓库地址>
-git remote -v
-```
-
-版本发布：`npm run check` 通过后提交源码和生成物，为当前版本创建带说明的 Git 标签（例如 `v0.1.0`），执行 `git push --follow-tags origin main`。运行 `node scripts/verify-remotes.mjs` 检查两个仓库的 main 和当前版本标签与本地对象一致。访问凭据交由本机 Git 凭据管理器处理。
-
-`verify-remotes.mjs` 从环境变量 `MIRROR_REMOTE_URL` 读取镜像地址，不写入仓库。运行前在当前 shell 中设置，例如：
-
-```sh
-export MIRROR_REMOTE_URL=<私有镜像仓库地址>
-node scripts/verify-remotes.mjs
-```
