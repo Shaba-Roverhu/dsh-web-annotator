@@ -3,7 +3,8 @@ import {fileURLToPath} from 'node:url'
 import {join,dirname} from 'node:path'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const read = name => readFile(join(root,name),'utf8')
+// Normalize older Windows checkouts before embedding CSS or comparing client.js.
+const read = async name => (await readFile(join(root,name),'utf8')).replace(/\r\n/g,'\n')
 const descriptor = JSON.parse(await read('package.json'))
 // Plain functions, no runtime bundler, package installs or vendored React.
 const sections = ['picker','model','browser','draft','ui','plugin']

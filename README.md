@@ -2,9 +2,9 @@
 
 在 DeepSeek Harness（DSH）桌面版的侧栏浏览器里，点一下按钮或框出一片区域，就能把修改意见、页面位置和可选截图放进当前会话的草稿。**插件不会自动发送消息，也不会直接修改网页。**
 
-[安装与启用](#安装与启用) · [第一次标注](#第一次标注) · [用示例页练习](#用示例页练习) · [常见问题](#常见问题) · [更新与卸载](#更新与卸载)
+[安装与启用](#安装与启用) · [Windows 使用说明](#windows-使用说明) · [第一次标注](#第一次标注) · [用示例页练习](#用示例页练习) · [常见问题](#常见问题) · [更新与卸载](#更新与卸载)
 
-> 插件 **v0.1.0**，已在 **macOS · DSH Desktop 0.3.0-rc.2** 验证。仅支持桌面主窗口右侧浏览器中的 HTTP(S) 网页，不支持 DSH Web 版或外部浏览器。无需修改目标网站，也不需要 MCP 服务。
+> 插件 **v0.1.0**，已在 **macOS · DSH Desktop 0.3.0-rc.2** 验证。Windows 版 DSH 的完整标注流程尚待实机验证。仅支持桌面主窗口右侧浏览器中的 HTTP(S) 网页，不支持 DSH Web 版或外部浏览器。无需修改目标网站，也不需要 MCP 服务。
 
 ## 安装与启用
 
@@ -12,18 +12,16 @@
 
 ### 1. 获取项目目录
 
-从 [GitHub 主仓库](https://github.com/Shaba-Roverhu/dsh-web-annotator) 获取代码。仓库为私有，需要读取权限。以下两种方式任选一种：
-
-- **下载 ZIP**：在仓库页面选择 **Code → Download ZIP**，解压到打算长期保留的位置。用访达选中包含 `package.json` 和 `client.js` 的文件夹，按 `⌥ Option + ⌘ Command + C` 复制完整路径。
-- **使用 Git**：在准备存放项目的目录里运行以下命令，复制最后一行输出的路径。
+在 [GitHub 仓库](https://github.com/Shaba-Roverhu/dsh-web-annotator) 选择 **Code → Download ZIP**，解压到打算长期保留的位置。也可以在准备存放项目的目录里用 Git 下载。
 
 ```sh
 git clone https://github.com/Shaba-Roverhu/dsh-web-annotator.git
-cd dsh-web-annotator
-pwd
 ```
 
-仓库已经包含构建好的 `client.js`，普通安装无需运行 `npm install` 或构建命令。
+找到同时包含 `package.json` 和 `client.js` 的文件夹，复制它的完整路径。仓库已包含构建好的插件，普通安装无需安装 Node.js 或运行构建命令。
+
+- **Windows** 在文件资源管理器中打开该文件夹，按 `Alt + D` 选中地址栏，再按 `Ctrl + C`。例如 `D:\DSH 插件\dsh-web-annotator-main`，粘贴时不要加引号。
+- **macOS** 在访达中选中该文件夹，按 `⌥ Option + ⌘ Command + C`。
 
 ### 2. 在 DSH 中加载并启用
 
@@ -34,6 +32,19 @@ pwd
 ![安装步骤：打开插件和添加插件，在第一格填写本机项目目录，安装后确认网页标注开关已打开](docs/images/install.png)
 
 图中 `/Users/demo/Projects/dsh-web-annotator` 只是示例。**本地安装会链接到原目录**，安装后请勿移动或删除它。
+
+## Windows 使用说明
+
+按[安装步骤](#安装与启用)启用后就可以[开始标注](#第一次标注)。在批注框里按 `Ctrl + Enter` 保存，选取时按 `Esc` 取消。
+
+如需检查代码或启动示例页，先安装 [Node.js](https://nodejs.org/) 22 或更新版本，保留随附的 npm。在文件资源管理器中打开项目根目录，在地址栏输入 `powershell` 或 `cmd` 并回车。按需运行下列命令。
+
+| 操作 | PowerShell 或命令提示符 | 如何确认 |
+| --- | --- | --- |
+| 运行完整检查 | `.\scripts\check-windows.cmd` | 检查 `client.js` 是否与源码一致，再检查语法并运行全部测试。成功时失败数为 0，脚本不会改写文件。 |
+| 启动本地示例页 | `.\scripts\start-fixture.cmd` | 终端显示以 `http://127.0.0.1:` 开头的地址。保持窗口打开，按[练习步骤](#用示例页练习)操作。 |
+
+若找不到 `node.exe` 或 `npm.cmd`，安装后重新打开终端，用 `node -v` 和 `npm.cmd -v` 确认版本。两个脚本都可以直接在 PowerShell 中运行，无需更改执行策略。
 
 ## 第一次标注
 
@@ -72,13 +83,17 @@ pwd
 
 ## 用示例页练习
 
-没有现成网页也可以复现图中的操作。安装 Node.js 22 或更新版本后，在项目根目录运行：
+没有现成网页也可以复现图中的操作。Windows 用户可以使用[启动脚本](#windows-使用说明)。也可以在安装 Node.js 22 或更新版本后，从项目根目录运行以下命令。
 
 ```sh
 node scripts/fixture.mjs
 ```
 
-将终端打印的完整 `http://127.0.0.1:…` 地址粘贴到 DSH 侧栏浏览器。按上面的步骤点选「添加项目」，再框选标题。选取按钮时，示例页的点击次数应保持不变；退出选取后正常点击，次数应增加。无需发送消息即可完成练习。按 `Ctrl + C` 停止示例服务，它也会在 15 分钟后自动退出。
+1. 将终端打印的完整地址粘贴到 DSH 侧栏浏览器。服务仅监听本机 `127.0.0.1`，每次启动都要复制新的端口和路径。
+2. 用 **选取元素** 点选「添加项目」。此时点击次数应保持不变，退出选取后正常点击，次数应增加。
+3. 用 **框选区域** 框出标题，保存批注并加入草稿。核对草稿即可，无需发送消息。
+
+在终端按 `Ctrl + C` 停止服务，或等它在 15 分钟后自动退出。
 
 ## 常见问题
 
@@ -109,5 +124,9 @@ node scripts/fixture.mjs
 npm run build   # 从 src/ 生成可安装的 client.js
 npm run check   # 检查生成物、语法和测试
 ```
+
+在 Windows 上，修改 `src/` 后可用 `npm.cmd run build` 重新生成 `client.js`，再运行 `.\scripts\check-windows.cmd`。如果只想检查下载的代码，直接运行检查脚本即可。
+
+`.gitattributes` 让源码、样式和 `client.js` 等文本以 LF 检出，Windows 批处理脚本以 CRLF 检出。构建和检查也兼容旧副本中的 CRLF，无需更改全局 Git 设置。
 
 插件依赖 DSH 内部的浏览器标签标记和图片附件接口。升级 DSH 后，建议用[示例页](#用示例页练习)复测选取、截图、取消和加入草稿。
