@@ -2,7 +2,8 @@
 export function picker(expected, key, action, arg) {
   if (typeof key !== 'string' || !key || key.length > 128) throw Error('Invalid picker key')
   if (!['start', 'poll', 'stop'].includes(action)) throw Error('Invalid picker action')
-  if (action === 'start' && (!['element', 'region'].includes(arg?.mode) || typeof arg.label !== 'string')) {
+  if (action === 'start' && (!['element', 'region'].includes(arg?.mode) || typeof arg.label !== 'string' ||
+      !Number.isSafeInteger(arg.timeoutMs) || arg.timeoutMs <= 0)) {
     throw Error('Invalid picker options')
   }
   if (typeof window === 'undefined' || top !== window || location.href !== expected) throw Error('Wrong document')
@@ -197,7 +198,8 @@ export function picker(expected, key, action, arg) {
       window.addEventListener(type, stop, events)
     }
     window.navigation?.addEventListener('currententrychange', stop, events)
-    expiry = setTimeout(stop, 100000)
+    // Leave time for a final poll and crop; still clean up if the client disappears.
+    expiry = setTimeout(stop, arg.timeoutMs + 10000)
     return true
   } catch (error) {
     stop()

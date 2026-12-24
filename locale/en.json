@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Web annotator",
-    "description": "Select elements or regions in the desktop sidebar browser. Review notes and optional screenshots before adding them to your draft."
+    "description": "Add notes and optional screenshots from the desktop sidebar browser to your draft. Select the component name to configure screenshots, timeouts and limits."
   }
 }

@@ -1,5 +1,6 @@
 import {picker} from './picker.js'
-import {pageLabel, normalizeSelection, MAX_IMAGE_BYTES} from './model.js'
+import {pageLabel, normalizeSelection} from './model.js'
+import {MIB} from './config.js'
 
 function deadline(promise, ms) {
   let timer
@@ -32,7 +33,7 @@ export function captureAllowed(selection, view) {
     Math.abs(view.clientHeight - viewport.height) <= 2 && typeof view.capturePage === 'function'
 }
 
-async function crop(view, selection, assertCurrent) {
+async function crop(view, selection, assertCurrent, maxBytes) {
   if (!captureAllowed(selection, view)) return null
   // No full-page fallback, retries after navigation, or automatic reload of a user's page.
   await delay(75)
@@ -42,13 +43,14 @@ async function crop(view, selection, assertCurrent) {
   if (!captureAllowed(selection, view)) return null
   const data = image.toDataURL()
   const prefix='data:image/png;base64,'
-  if (!data.startsWith(prefix) || data.length > MAX_IMAGE_BYTES * 1.34) return null
+  if (!data.startsWith(prefix) || data.length > maxBytes * 1.34) return null
   const bytes = Uint8Array.from(atob(data.slice(prefix.length)), ch => ch.charCodeAt(0))
-  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return null
+  if (!bytes.length || bytes.length > maxBytes) return null
   return new Blob([bytes], {type:'image/png'})
 }
 
-export async function pickPage(sidebar, sessionId, mode, label, includeImage, signal) {
+export async function pickPage(sidebar, sessionId, mode, label, options, signal) {
+  const timeoutMs = options.timeoutSeconds * 1000
   const view = activeGuest(sidebar, sessionId)
   const expected = view.getURL()
   const page = pageLabel(expected)
@@ -73,10 +75,10 @@ export async function pickPage(sidebar, sessionId, mode, label, includeImage, si
   signal.addEventListener('abort',stop,{once:true})
   try {
     guard()
-    if (!await call('start', {mode, label})) throw Error('unavailable')
+    if (!await call('start', {mode, label, timeoutMs})) throw Error('unavailable')
     guard()
     view.focus()
-    const until = Date.now() + 90000
+    const until = Date.now() + timeoutMs
     while (Date.now() < until) {
       await delay(130)
       guard()
@@ -85,11 +87,12 @@ export async function pickPage(sidebar, sessionId, mode, label, includeImage, si
       if (reply?.status === 'waiting') continue
       if (reply?.status !== 'selected') throw Error('cancelled')
       const selection = normalizeSelection(reply.selection, mode)
-      const file = includeImage && !selection.sensitive ? await crop(view, selection, guard).catch(()=>null) : null
+      const file = options.withImage && !selection.sensitive
+        ? await crop(view, selection, guard, options.maxImageMiB * MIB).catch(()=>null) : null
       guard()
       if ((await call('poll'))?.status !== 'selected') throw Error('cancelled')
       guard()
-      return {page, selection, file, skipped:includeImage && !file}
+      return {page, selection, file, skipped:options.withImage && !file}
     }
     throw Error('timeout')
   } finally {

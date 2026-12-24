@@ -6,7 +6,7 @@ import * as guest from '../src/picker.js'
 const {picker} = guest
 const url = 'https://example.test/fixture'
 const key = 'run-1'
-const options = {mode:'element', label:'点选 · Esc 取消'}
+const options = {mode:'element', label:'点选 · Esc 取消', timeoutMs:90000}
 
 test('the guest entrypoint serializes as a standalone script, not an ES module', () => {
   assert.deepEqual(Object.keys(guest), ['picker'])
@@ -29,7 +29,7 @@ test('invalid requests fail before installing any page state', () => {
     assert.throws(() => picker(url, bad, 'start', options), /Invalid picker key/)
   }
   assert.throws(() => picker(url, key, 'get'), /Invalid picker action/)
-  for (const bad of [null, {mode:'element'}, {mode:'page', label:''}, {mode:'region', label:42}]) {
+  for (const bad of [null, {mode:'element'}, {...options,mode:'page'}, {...options,label:42}, {...options,timeoutMs:0}, {...options,timeoutMs:NaN}]) {
     assert.throws(() => picker(url, key, 'start', bad), /Invalid picker options/)
   }
 })
