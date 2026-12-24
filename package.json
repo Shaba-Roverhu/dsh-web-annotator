@@ -1,11 +1,11 @@
 {
   "name": "@shaba/dsh-web-annotator",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Select elements and regions in the DSH desktop browser and review feedback in your chat draft.",
   "type": "module",
   "engines": {
-    "dsh": "0.3.0-rc.2"
+    "dsh": "^0.3.0-0 || ^0.4.0-0"
   },
   "repository": {
     "type": "git",
