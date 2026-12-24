@@ -22,10 +22,10 @@
    @shabahu/dsh-web-annotator
    ```
 
-2. 保留默认的 npm 官方源，点击 **安装**。核对包名和版本后确认安装。
+2. 展开 **安装源**，推荐选择 **npm 官方源**（`registry.npmjs.org`）。DSH 可能自动选择镜像或记住上次的选择。点击 **安装**，核对包名和版本后确认安装。
 3. 点击 **立即启用**。如果已关闭弹窗，在「已安装插件」中找到 **网页标注**，打开右侧开关。
 
-请保留 `@shabahu/` 前缀。无作用域的 `dsh-web-annotator` 是另一个项目。
+请保留 `@shabahu/` 前缀。无作用域的 `dsh-web-annotator` 是另一个项目。如果安装详情提示 `version not present in registry manifest`，请看[安装源缺少锁定版本](#安装源缺少锁定版本)。
 
 如果需要在终端把包下载到自己的项目目录，可在该目录中执行：
 
@@ -139,6 +139,23 @@ node scripts/fixture.mjs
 | 有批注却没有截图 | 确认在选取前勾选了截图。首屏超时、缩放差异或选区过大时仍可保存文字和位置；页面稳定后可重新选取较小范围。 |
 | 显示「已隐藏可能敏感的内容和截图」 | 选区可能覆盖输入框等受保护控件。可只写批注，或重新选取不含敏感信息的范围。 |
 | 提示输入框暂不可用 | 批注仍在列表中。等当前会话输入框恢复可编辑后再试；如果图片不受支持，编辑对应标注并移除截图。 |
+
+### 安装源缺少锁定版本
+
+如果安装详情同时出现以下两行，请先更换安装源：
+
+```text
+[ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION] 1 lockfile entries failed verification:
+  dsh-notify-tray@0.1.19 could not be checked against minimumReleaseAge (version not present in registry manifest)
+```
+
+1. 在失败页面点 **更换安装源**。如果没有这个按钮，返回 **插件 → 添加插件**，展开 **安装源**。
+2. 选择 **npm 官方源**。如果列表里没有，手动输入 `https://registry.npmjs.org/`。
+3. 重新安装 `@shabahu/dsh-web-annotator`，完成后点 **立即启用**。
+
+DSH 安装插件时，pnpm 也会检查其他已安装插件的锁定版本。上例中，镜像当时只有 `dsh-notify-tray@0.1.18`，缺少锁定的 `0.1.19`；切换到官方源后安装成功。无需卸载通知插件、删除锁文件或关闭安全校验。
+
+如果提示的是版本刚发布、还未达到最短等待时间，而不是缺少版本，请等到满足要求后再试。
 
 ### 数据和隐私
 
