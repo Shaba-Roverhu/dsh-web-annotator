@@ -1,0 +1,57 @@
+name: Distribute source tree
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: web-annotator-distribution
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    if: github.repository == 'shaba/dsh-web-annotator'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Export without private ancestors
+        shell: bash
+        env:
+          COMPANY_URL: ${{ secrets.COMPANY_HTTPS_URL }}
+          COMPANY_CERT: ${{ secrets.COMPANY_CA_PEM }}
+          COMPANY_TOKEN: ${{ secrets.COMPANY_DEPLOY_TOKEN }}
+          GH_KEY: ${{ secrets.GH_DEPLOY_KEY }}
+          NAS_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          READER: ${{ github.token }}
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d /tmp/web-annotator.XXXXXXXX)
+          [[ $work == /tmp/web-annotator.???????? && -d $work && ! -L $work ]]
+          trap 'rm -rf -- "${work:?}"' EXIT
+          printf "%s\n" "$COMPANY_CERT" > "$work/company.pem"
+          printf "%s\n" "$GH_KEY" > "$work/deploy"
+          printf "%s\n" "[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$work/hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i $work/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$work/hosts -o ConnectTimeout=15"
+          export GIT_TERMINAL_PROMPT=0
+          source_auth=$(printf "x-access-token:%s" "$READER" | base64 | tr -d "\n")
+          company_auth=$(printf "deploy:%s" "$COMPANY_TOKEN" | base64 | tr -d "\n")
+          unset COMPANY_TOKEN GH_KEY READER COMPANY_CERT
+          git init --quiet --bare "$work/repo"
+          cd "$work/repo"
+          git remote add origin "$NAS_URL"
+          git remote add company "$COMPANY_URL"
+          git remote add github "ssh://git@ssh.github.com:443/Shaba-Roverhu/dsh-web-annotator.git"
+          git config "http.$COMPANY_URL.sslCAInfo" "$work/company.pem"
+          git config "http.$COMPANY_URL.extraheader" "Authorization: Basic $company_auth"
+          git config http.followRedirects false
+          git -c http.extraheader="Authorization: Basic $source_auth" fetch -q --no-tags origin refs/heads/main:refs/source/main
+          if [[ "$EVENT_REF" == refs/tags/v* ]]; then
+            git check-ref-format "$EVENT_REF"
+            git -c http.extraheader="Authorization: Basic $source_auth" fetch -q --no-tags origin "$EVENT_REF:refs/source/tag"
+          fi
+          unset company_auth source_auth
+          git show refs/source/main:scripts/distribute.sh > "$work/distribute.sh"
+          bash "$work/distribute.sh"

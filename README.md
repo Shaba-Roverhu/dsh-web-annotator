@@ -190,6 +190,8 @@ npm run release:check   # 离线预演 npm 发布，不上传
 
 `npm run release:check` 通过 `npm publish --dry-run --offline` 预演发布。`prepublishOnly` 会先执行 `npm run check`，检查通过后再列出包内文件。离线预演不验证账号或 `@shabahu` 的发布权限。
 
+维护者发布正式版时，先更新 `package.json` 中的版本并提交到主仓库的 `main`，再把与该版本一致的 `vX.Y.Z` 标签推送到主仓库，标签须指向 `main` 当前提交。自动分发完成后，GitHub Actions 会重新构建并运行测试，再通过 npm 受信任发布上传。普通分支推送和手动运行构建不会发布 npm 包。
+
 `.gitattributes` 让源码、样式和 `client.js` 等文本以 LF 检出，Windows 批处理脚本以 CRLF 检出。构建和检查也兼容旧副本中的 CRLF，无需更改全局 Git 设置。
 
 DSH 在检查 `engines.dsh` 时会包含预发布版。`^0.3.0-0 || ^0.4.0-0` 覆盖这两个系列的预发布版、正式版和补丁版，从 `0.5.0` 的首个预发布版起不再匹配。
