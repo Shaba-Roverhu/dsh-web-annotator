@@ -1,22 +1,27 @@
 name: Build and publish npm package
+
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  PACKAGE_NAME: '@shabahu/dsh-web-annotator'
+
+# One queue per ref kind: main builds supersede each other, tag releases never cancel a pending release.
 concurrency:
-  group: npm-${{ github.ref }}
-  cancel-in-progress: false
+  group: npm-${{ startsWith(github.ref, 'refs/tags/') && 'release' || 'verify' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   verify:
     if: github.repository == 'Shaba-Roverhu/dsh-web-annotator'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -28,27 +33,52 @@ jobs:
           package-manager-cache: false
       - name: Validate package and stable version tag
         shell: bash
-        run: |
-          set -euo pipefail
-          test "$(node -p "require('./package.json').name")" = "@shabahu/dsh-web-annotator"
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
-            [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-            test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-            git merge-base --is-ancestor HEAD origin/main
-          fi
-      - run: npm run build
-      - run: git diff --exit-code -- client.js
-      - run: npm run check
+        run: node .github/scripts/publish.mjs verify
+      - run: "npm run build"
+      - run: "git diff --exit-code -- client.js"
+      - run: "npm run check"
       - run: npm pack --dry-run --ignore-scripts
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'Shaba-Roverhu/dsh-web-annotator' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: verify
+
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Must exceed the 15 minute npm availability wait inside publish.mjs check.
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Publish via npm trusted publishing (OIDC)
+        shell: bash
+        run: node .github/scripts/publish.mjs publish
+      - name: Verify the published package on npm
+        shell: bash
+        run: node .github/scripts/publish.mjs check
+      - name: Keep the verified tarball for the release job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-tarball
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    if: github.repository == 'Shaba-Roverhu/dsh-web-annotator' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -57,19 +87,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Prevent overwriting a published version or downgrading latest
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict'
-          import manifest from './package.json' with { type: 'json' }
-          const res = await fetch('https://registry.npmjs.org/@shabahu%2fdsh-web-annotator', { signal: AbortSignal.timeout(20000) })
-          assert.equal(res.status, 200)
-          const { versions, 'dist-tags': tags } = await res.json()
-          assert(!Object.hasOwn(versions, manifest.version), 'Version already published')
-          const previous = tags.latest.split('.').map(Number)
-          const next = manifest.version.split('.').map(Number)
-          const i = next.findIndex((n, i) => n !== previous[i])
-          assert(i >= 0 && next[i] > previous[i], 'Refusing to roll back latest')
-          NODE
-      - name: Publish via npm trusted publishing (OIDC)
-        run: npm publish --provenance --access public --registry=https://registry.npmjs.org/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: npm-tarball
+          path: dist/
+      - name: Create the GitHub Release with the same tarball
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/publish.mjs release
