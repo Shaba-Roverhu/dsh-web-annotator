@@ -1,8 +1,19 @@
 {
-  "name": "@shaba/dsh-web-annotator",
-  "version": "0.1.1",
-  "private": true,
+  "name": "@shabahu/dsh-web-annotator",
+  "version": "0.1.2",
   "description": "Select elements and regions in the DSH desktop browser and review feedback in your chat draft.",
+  "license": "MIT",
+  "author": "Shaba-Roverhu",
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "web-annotation",
+    "visual-feedback"
+  ],
+  "homepage": "https://github.com/Shaba-Roverhu/dsh-web-annotator#readme",
+  "bugs": {
+    "url": "https://github.com/Shaba-Roverhu/dsh-web-annotator/issues"
+  },
   "type": "module",
   "engines": {
     "dsh": "^0.3.0-0 || ^0.4.0-0"
@@ -10,6 +21,10 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Shaba-Roverhu/dsh-web-annotator.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "exports": {
     ".": "./index.js",
@@ -24,12 +39,15 @@
     "locale/*.json",
     "icon.svg",
     "docs/images/*.png",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.js",
-    "check": "node scripts/build.mjs --check && node --check client.js && node --check index.js && npm test"
+    "check": "node scripts/build.mjs --check && node --check client.js && node --check index.js && npm test",
+    "prepublishOnly": "npm run check",
+    "release:check": "npm publish --dry-run --offline"
   },
   "dsh": {
     "bundle": {

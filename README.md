@@ -2,15 +2,29 @@
 
 在 DeepSeek Harness（DSH）桌面版的侧栏浏览器里，点一下按钮或框出一片区域，就能把修改意见、页面位置和可选截图放进当前会话的草稿。**插件不会自动发送消息，也不会直接修改网页。**
 
-[安装与启用](#安装与启用) · [Windows 使用说明](#windows-使用说明) · [第一次标注](#第一次标注) · [用示例页练习](#用示例页练习) · [常见问题](#常见问题) · [更新与卸载](#更新与卸载)
+[安装与启用](#安装与启用) · [Windows 使用说明](#windows-使用说明) · [第一次标注](#第一次标注) · [用示例页练习](#用示例页练习) · [常见问题](#常见问题) · [更新与卸载](#更新与卸载) · [开发与维护](#开发与维护)
 
-> 插件 **v0.1.1** 适用于 **DSH Desktop 0.3.x 和 0.4.x**，包括 `0.3.0-rc.5`、`0.4.0-alpha.1` 等预发布版。仅支持桌面主窗口右侧浏览器中的 HTTP(S) 网页，不支持 DSH Web 版或外部浏览器。无需修改目标网站，也不需要 MCP 服务。
+> 插件 **v0.1.2** 适用于 **DSH Desktop 0.3.x 和 0.4.x**，包括 `0.3.0-rc.5`、`0.4.0-alpha.1` 等预发布版。仅支持桌面主窗口右侧浏览器中的 HTTP(S) 网页，不支持 DSH Web 版或外部浏览器。无需修改目标网站，也不需要 MCP 服务。基于 [MIT](LICENSE) 许可证发布。
 
 ## 安装与启用
 
+首次发布到 npm 前，请从 GitHub 或本地目录安装。发布后也可以[按包名安装](#从-npm-安装)。
+
 如果 **网页标注** 已启用，可直接看[第一次标注](#第一次标注)。若旧版显示「未运行」并提示 DSH 版本不兼容，请先[更新插件](#更新与卸载)。
 
-### 1. 获取项目目录
+### 直接从 GitHub 安装
+
+在 DSH 桌面版打开 **插件 → 添加插件**，将下面的地址粘贴到 **包名或地址**，确认来源后点击 **安装 → 立即启用**。
+
+```text
+https://github.com/Shaba-Roverhu/dsh-web-annotator.git
+```
+
+已有代码副本时，可以改用本地目录。请选择一种安装方式，避免重复安装同名插件。
+
+### 从本地目录安装
+
+#### 1. 获取项目目录
 
 在 [GitHub 仓库](https://github.com/Shaba-Roverhu/dsh-web-annotator) 选择 **Code → Download ZIP**，解压到打算长期保留的位置。也可以在准备存放项目的目录里用 Git 下载。
 
@@ -23,7 +37,7 @@ git clone https://github.com/Shaba-Roverhu/dsh-web-annotator.git
 - **Windows** 在文件资源管理器中打开该文件夹，按 `Alt + D` 选中地址栏，再按 `Ctrl + C`。例如 `D:\DSH 插件\dsh-web-annotator-main`，粘贴时不要加引号。
 - **macOS** 在访达中选中该文件夹，按 `⌥ Option + ⌘ Command + C`。
 
-### 2. 在 DSH 中加载并启用
+#### 2. 在 DSH 中加载并启用
 
 1. 点击桌面版左侧的 **插件**，再点右上角 **添加插件**。
 2. 在弹窗的**第一个输入框**粘贴上一步复制的目录绝对路径。不要填 ZIP 文件、`src` 子目录或终端命令，也不用改「安装源」。
@@ -32,6 +46,18 @@ git clone https://github.com/Shaba-Roverhu/dsh-web-annotator.git
 ![安装步骤：打开插件和添加插件，在第一格填写本机项目目录，安装后确认网页标注开关已打开](docs/images/install.png)
 
 图中 `/Users/demo/Projects/dsh-web-annotator` 只是示例。**本地安装会链接到原目录**，安装后请勿移动或删除它。
+
+### 从 npm 安装
+
+**仅在 npm 发布后可用。** 在 DSH 的 **插件 → 添加插件 → 包名或地址** 中填写 `@shabahu/dsh-web-annotator`，安装后启用。不要省略 `@shabahu/`，无作用域的 `dsh-web-annotator` 属于另一个项目。
+
+如果需要用 npm 将包下载到自己的项目目录，可在该目录中执行：
+
+```sh
+npm install @shabahu/dsh-web-annotator
+```
+
+`npm install` **不会自动启用 DSH 插件**。要加载这个副本，请按本地目录安装步骤添加 `node_modules/@shabahu/dsh-web-annotator` 的绝对路径。npm 包包含运行文件、图标、语言文件、图文说明和许可证；示例页、源码及测试脚本请从 GitHub 仓库获取。
 
 ## Windows 使用说明
 
@@ -113,22 +139,29 @@ node scripts/fixture.mjs
 
 ## 更新与卸载
 
-**从 v0.1.0 升级**：旧版对 DSH 的版本限制会阻止 `0.3.0-rc.5` 等版本加载插件。先记下尚未加入草稿的批注，再按安装方式更新。无需添加版本豁免。
+**从 v0.1.0 或 v0.1.1 升级到 v0.1.2**：插件包名已改为 `@shabahu/dsh-web-annotator`。请先将需要保留的批注加入草稿，再在 DSH 中卸载旧插件。如果使用本地目录，请在卸载后更新目录内容。最后按[安装步骤](#安装与启用)重新添加并启用。无需添加版本豁免。
+
+后续包名不变时，按原安装方式更新：
 
 - **Git 克隆**：在原目录执行 `git pull --ff-only origin main`，再在插件列表中重新启用网页标注。
-- **ZIP 安装或仍显示旧版本**：下载并解压最新代码，卸载旧插件后按[安装步骤](#安装与启用)添加新目录。确认插件显示 **v0.1.1** 且已启用。
+- **ZIP 安装**：下载并解压新版本，卸载旧插件后按[安装步骤](#安装与启用)添加新目录。
+- **GitHub 地址**：如未提供更新按钮，卸载后重新添加仓库地址。
+- **DSH 中按 npm 包名安装**：发布新版本后，在插件详情中选择可用的更新。
 - **卸载**：在插件详情中点击 **卸载** 并确认。若要换目录，先卸载再重新添加，避免重复安装同名插件。
 
 ## 开发与维护
 
-仅修改源码时需要重新构建。使用 Node.js 22 或更新版本，无需安装额外依赖。
+在 GitHub 仓库的本地副本中操作，使用 Node.js 22 或更新版本，无需安装额外依赖。仅修改源码时需要重新构建。
 
 ```sh
-npm run build   # 从 src/ 生成可安装的 client.js
-npm run check   # 检查生成物、语法和测试
+npm run build           # 从 src/ 生成可安装的 client.js
+npm run check           # 检查生成物、语法和测试
+npm run release:check   # 离线预演 npm 发布，不上传
 ```
 
 在 Windows 上，修改 `src/` 后可用 `npm.cmd run build` 重新生成 `client.js`，再运行 `.\scripts\check-windows.cmd`。如果只想检查下载的代码，直接运行检查脚本即可。
+
+`npm run release:check` 通过 `npm publish --dry-run --offline` 预演发布。`prepublishOnly` 会先执行 `npm run check`，检查通过后再列出包内文件。离线预演不验证账号或 `@shabahu` 的发布权限。
 
 `.gitattributes` 让源码、样式和 `client.js` 等文本以 LF 检出，Windows 批处理脚本以 CRLF 检出。构建和检查也兼容旧副本中的 CRLF，无需更改全局 Git 设置。
 
