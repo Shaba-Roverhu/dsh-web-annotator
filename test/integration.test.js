@@ -2,7 +2,38 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {pageLabel, normalizeSelection, annotationText} from '../src/model.js'
 import {appendToDraft} from '../src/draft.js'
-import {captureAllowed} from '../src/browser.js'
+import {activeBrowserTab, captureAllowed} from '../src/browser.js'
+
+function sidebarFor(tab = {sessionId:'s',tabId:'web',kind:'browser'}) {
+  return {
+    mounted:{getSnapshot:()=> 's'},
+    active:()=>({id:'web'}),
+    openTabs:{getSnapshot:()=>[tab]}
+  }
+}
+
+test('DSH 0.3: select only an active browser owned by the mounted session', () => {
+  assert.equal(activeBrowserTab(sidebarFor(),'s'),'web')
+  assert.throws(()=>activeBrowserTab(sidebarFor(),'other'),/inactive/)
+  for (const tab of [{sessionId:'other',tabId:'web',kind:'browser'},
+    {sessionId:'s',tabId:'background',kind:'browser'}, {sessionId:'s',tabId:'web',kind:'file'}]) {
+    assert.throws(()=>activeBrowserTab(sidebarFor(tab),'s'),/chooseBrowser/)
+  }
+})
+
+test('DSH 0.4: recheck visibility as a browser moves between floating and hidden layouts', () => {
+  const sidebar = sidebarFor()
+  sidebar.isExpanded = () => false // A floating browser can remain visible.
+  let showing = true
+  sidebar.isShowingIn = (sessionId, tabId) => {
+    assert.deepEqual([sessionId,tabId], ['s','web'])
+    return showing
+  }
+  assert.equal(activeBrowserTab(sidebar,'s'),'web')
+  assert.throws(()=>activeBrowserTab(sidebar,'other'),/inactive/)
+  showing = false
+  assert.throws(()=>activeBrowserTab(sidebar,'s'),/chooseBrowser/)
+})
 
 const sample = {kind:'element', sensitive:false, rect:{x:12.5,y:-2,width:200,height:40}, viewport:{width:180,height:160}, tag:'button', selector:'#item', text:'Test', style:{fontSize:'15px'}}
 const note = {page:'https://example.org/test',selection:normalizeSelection(sample,'element'),comment:'More space'}

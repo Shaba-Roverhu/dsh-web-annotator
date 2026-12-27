@@ -1,6 +1,6 @@
 {
   "name": "@shabahu/dsh-web-annotator",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Select elements and regions in the DSH desktop browser and review feedback in your chat draft.",
   "license": "MIT",
   "author": "Shaba-Roverhu",

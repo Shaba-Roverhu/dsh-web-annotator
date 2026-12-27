@@ -10,16 +10,24 @@ function deadline(promise, ms) {
 
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)) }
 
-export function activeGuest(sidebar, sessionId) {
+export function activeBrowserTab(sidebar, sessionId) {
   if (sidebar.mounted.getSnapshot() !== sessionId) throw Error('inactive')
   const id = sidebar.active()?.id
   if (!id || !sidebar.openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === id && tab.kind === 'browser')) throw Error('chooseBrowser')
+  // DSH 0.4 can preload hidden tabs. Check layout before the DOM catches up;
+  // isExpanded() alone would also reject visible floating panes.
+  if (typeof sidebar.isShowingIn === 'function' && !sidebar.isShowingIn(sessionId, id)) throw Error('chooseBrowser')
+  return id
+}
+
+export function activeGuest(sidebar, sessionId) {
+  const id = activeBrowserTab(sidebar, sessionId)
   // Match the precise DSH tab and session, never the first retained guest on the page.
   const matches = Array.from(document.querySelectorAll('webview[data-sidebar-browser-frame="webview"]')).filter(node => {
     const body = node.closest('[data-dockkit-content]')
     const owner = node.closest('[data-sidebar-right-session]')
     return body?.dataset.dockkitContent === id && owner?.dataset.sidebarRightSession === sessionId &&
-      !node.closest('[hidden],[aria-hidden="true"]') && node.clientWidth > 0 && node.clientHeight > 0
+      !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.clientWidth > 0 && node.clientHeight > 0
   })
   if (matches.length !== 1) throw Error('chooseBrowser')
   const view = matches[0]
