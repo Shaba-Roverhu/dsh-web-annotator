@@ -1,13 +1,15 @@
 {
   "name": "@shabahu/dsh-web-annotator",
-  "version": "0.1.4",
-  "description": "Select elements and regions in the DSH desktop browser and review feedback in your chat draft.",
+  "version": "0.3.0",
+  "description": "Smart annotation for DSH web, Office, PDF, spreadsheet, image and text previews. Append comments and optional local crops to the current draft.",
   "license": "MIT",
   "author": "Shaba-Roverhu",
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
     "web-annotation",
+    "document-annotation",
+    "pdf",
     "visual-feedback"
   ],
   "homepage": "https://github.com/Shaba-Roverhu/dsh-web-annotator#readme",
@@ -45,7 +47,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "docs/images/select.png",
+    "docs/verification.md",
     "README.md",
     "LICENSE"
   ],

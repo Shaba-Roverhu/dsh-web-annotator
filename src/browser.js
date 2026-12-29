@@ -27,7 +27,8 @@ export function activeGuest(sidebar, sessionId) {
     const body = node.closest('[data-dockkit-content]')
     const owner = node.closest('[data-sidebar-right-session]')
     return body?.dataset.dockkitContent === id && owner?.dataset.sidebarRightSession === sessionId &&
-      !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.clientWidth > 0 && node.clientHeight > 0
+      !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.clientWidth > 0 && node.clientHeight > 0 &&
+      node.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false
   })
   if (matches.length !== 1) throw Error('chooseBrowser')
   const view = matches[0]
@@ -59,6 +60,8 @@ async function crop(view, selection, assertCurrent, maxBytes) {
 
 export async function pickPage(sidebar, sessionId, mode, label, options, signal) {
   const timeoutMs = options.timeoutSeconds * 1000
+  // Only an explicit boolean false opts out of text extraction; anything else keeps the default.
+  const extractText = options.extractText !== false
   const view = activeGuest(sidebar, sessionId)
   const expected = view.getURL()
   const page = pageLabel(expected)
@@ -67,7 +70,7 @@ export async function pickPage(sidebar, sessionId, mode, label, options, signal)
   const invalidate = () => { invalid = true }
   const events = ['did-start-navigation','did-navigate','did-navigate-in-page','destroyed','render-process-gone']
   const guard = () => {
-    if (signal.aborted) throw Error('cancelled')
+    if (signal.aborted || document.hidden) throw Error('cancelled')
     if (invalid || !view.isConnected || view.getURL() !== expected || activeGuest(sidebar, sessionId) !== view) throw Error('inactive')
   }
   const call = (action, arg=null) => {
@@ -79,11 +82,29 @@ export async function pickPage(sidebar, sessionId, mode, label, options, signal)
       if (view.isConnected && view.getURL() === expected) await call('stop')
     } catch { /* page may already have been destroyed */ }
   }
+  // The guest is untrusted: strip page text on the Host side too when extraction is off,
+  // and never let a region carry text. Nothing else from the reply reaches the draft.
+  const sanitize = selection => {
+    if (!extractText) delete selection.text
+    return selection
+  }
   events.forEach(name=>view.addEventListener(name, invalidate))
+  const hidden=()=>{ if (document.hidden) invalidate() }
+  document.addEventListener?.('visibilitychange',hidden)
+  const observer=typeof MutationObserver==='undefined' ? null : new MutationObserver(invalidate)
+  const unsubscribe=[]
   signal.addEventListener('abort',stop,{once:true})
   try {
+    for (const store of [sidebar.mounted,sidebar.openTabs]) {
+      if (store.subscribe) unsubscribe.push(store.subscribe(()=>{try {guard()} catch {invalidate()}}))
+    }
+    for (let node=view;observer && node;node=node.parentElement) {
+      observer.observe(node,{attributes:true,attributeFilter:['hidden','inert','aria-hidden']})
+    }
     guard()
-    if (!await call('start', {mode, label, timeoutMs})) throw Error('unavailable')
+    const request={mode,label,timeoutMs,extractText,checkImage:!!options.withImage}
+    if (options.adjustRegion===true && mode==='region') request.adjustRegion=true
+    if (!await call('start', request)) throw Error('unavailable')
     guard()
     view.focus()
     const until = Date.now() + timeoutMs
@@ -94,17 +115,21 @@ export async function pickPage(sidebar, sessionId, mode, label, options, signal)
       guard()
       if (reply?.status === 'waiting') continue
       if (reply?.status !== 'selected') throw Error('cancelled')
-      const selection = normalizeSelection(reply.selection, mode)
+      const selection = sanitize(normalizeSelection(reply.selection, mode))
       const file = options.withImage && !selection.sensitive
         ? await crop(view, selection, guard, options.maxImageMiB * MIB).catch(()=>null) : null
       guard()
-      if ((await call('poll'))?.status !== 'selected') throw Error('cancelled')
+      // Re-read after the crop: the same reply must still be selected and the page unchanged.
+      const latest=await call('poll')
+      if (latest?.status !== 'selected' || JSON.stringify(sanitize(normalizeSelection(latest.selection,mode)))!==JSON.stringify(selection)) throw Error('cancelled')
       guard()
       return {page, selection, file, skipped:options.withImage && !file}
     }
     throw Error('timeout')
   } finally {
     signal.removeEventListener('abort',stop)
+    for (const off of unsubscribe) off?.()
+    observer?.disconnect(); document.removeEventListener?.('visibilitychange',hidden)
     events.forEach(name=>view.removeEventListener(name,invalidate))
     await stop()
   }

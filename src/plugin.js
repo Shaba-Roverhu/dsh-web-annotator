@@ -1,25 +1,23 @@
-import {labels, makePanel} from './ui.js'
+import {labels, makePanel, makeToolbar, panelControls} from './ui.js'
 import {settingsLabels, makeSettings} from './settings.js'
 
 const rowId = 'shaba-web-annotator'
 const locale = 'shabaWebAnnotator'
 
-export function plugin(React, stylesheet) {
+export function plugin(React, stylesheet, createPortal) {
   return {
     inject:['slots','locale','sidebarRight','sessions','conversation'],
     apply(ctx, config = {}) {
-      const drafts = new Map()
+      const drafts = new Map(), controls = panelControls()
       // Conversation controls and notices stay in Chinese regardless of the shell locale.
       const messages = {...labels, ...settingsLabels}
       ctx.effect(() => ctx.locale.register(locale, {zh:messages, en:messages}))
-      const name = 'conversation.input.left'
-      const Panel = makePanel(React, ctx, stylesheet, drafts, config)
-      ctx.slots.inject(name, () => ctx.slots.register({name,id:rowId,order:14,locale}, Panel))
-      const settings = 'plugins.row.config'
-      ctx.slots.inject(settings, () => ctx.slots.register({
-        name:settings, key:'@shabahu/dsh-web-annotator#' + rowId, locale
-      }, makeSettings(React, stylesheet)))
-      ctx.effect(() => () => drafts.clear())
+      const register=(name,options,component)=>ctx.effect(()=>ctx.slots.inject(name,()=>
+        ctx.slots.register({name,locale,...options},component)))
+      register('conversation.input.left',{id:rowId,order:14},makePanel(React,ctx,stylesheet,drafts,config,controls,createPortal))
+      register('sidebar.right.tab.document.actions',{id:rowId,order:14},makeToolbar(React,controls,config,stylesheet))
+      register('plugins.row.config',{key:'@shabahu/dsh-web-annotator#'+rowId},makeSettings(React,stylesheet))
+      ctx.effect(() => () => { controls.clear(); drafts.clear() })
     }
   }
 }

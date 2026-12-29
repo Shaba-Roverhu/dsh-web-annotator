@@ -6,30 +6,42 @@ export function appendToDraft(ctx, sessionId, actions, notes) {
   if (!binding || !notes.length || ctx.sidebarRight.mounted.getSnapshot() !== sessionId) throw Error('inactive')
   const conversation = ctx.conversation
   const input = conversation.input.for(binding.ctx)
-  if (!input.canInsertReferences() || input.state.getSnapshot().phase !== 'plain') throw Error('busy')
-  const prompt = annotationText(notes)
+  const snapshot = () => input.state.getSnapshot()
+  if (!input.canInsertReferences() || snapshot().phase !== 'plain') throw Error('busy')
+  // Numbering continues after attachments the composer already holds. The prompt is built before any
+  // draft is created, so an invalid note fails here and never leaves a half-inserted attachment.
+  const prompt = annotationText(notes, snapshot().attachmentIds?.length ?? 0)
   const attachments = []
   let added = false
   try {
     for (const [idx,note] of notes.entries()) {
-      if (!note.file) continue
+      if (!note.file || note.selection.sensitive) continue
       if (typeof conversation.createDrafts !== 'function' || typeof conversation.releaseDraftAttachments !== 'function') throw Error('imagesOff')
-      const file = new File([note.file], '标注-' + (idx+1) + '.png', {type:'image/png'})
+      const type = note.file.type || 'image/png'
+      const extension = imageExtensions.get(type)
+      if (!extension || !note.file.size || typeof File === 'undefined') throw Error('imagesOff')
+      const file = new File([note.file], '标注-' + (idx+1) + '.' + extension, {type})
       // Use local image drafts; do not initiate background uploads on selection.
-      attachments.push(...conversation.createDrafts(sessionId, [file], false))
+      const created = conversation.createDrafts(sessionId, [file], false)
+      // Whatever the host created is tracked before validation so it can be released on failure.
+      attachments.push(...created)
+      if (created.length !== 1 || !created[0]?.id) throw Error('imagesOff')
     }
     if (attachments.length) {
       if (!actions.addAttachments(attachments.map(a => a.id))) throw Error('busy')
       added = true
     }
-    const status = conversation.input.requestDraftInitialization(binding, {prompt, whenDraftExists:'append'})
-    if (status !== 'applied') throw Error('busy')
+    if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId || ctx.sessions.binding(sessionId) !== binding) throw Error('inactive')
+    if (conversation.input.requestDraftInitialization(binding, {prompt, whenDraftExists:'append'}) !== 'applied') throw Error('busy')
   } catch (err) {
-    if (added) for (const draft of attachments) actions.removeAttachment(draft.id)
-    if (attachments.length) conversation.releaseDraftAttachments(attachments)
+    // Roll back only what this call created. Cleanup failures must not hide the original error.
+    if (added) for (const draft of attachments) { try { actions.removeAttachment(draft.id) } catch { /* best effort */ } }
+    if (attachments.length) { try { conversation.releaseDraftAttachments(attachments) } catch { /* best effort */ } }
     throw err
   }
   // A persistence failure must not cause duplicate insertion if the user retries.
   try { actions.persistDraft() } catch { return 'notPersisted' }
   return 'added'
 }
+
+const imageExtensions = new Map([['image/png','png'],['image/jpeg','jpg'],['image/webp','webp']])

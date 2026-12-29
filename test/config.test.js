@@ -55,7 +55,7 @@ test('settings key matches the installed row and conversation labels stay Chines
   const conversation = slots.get('conversation.input.left')
   assert.equal(conversation.id,row)
   const {zh,en} = dictionaries.get(conversation.locale)
-  assert.equal(zh.title,'网页标注')
+  assert.equal(zh.title,'智能标注')
   assert.equal(zh.add,'加入当前草稿')
   assert.deepEqual(en,zh)
   for (const text of Object.values(zh)) assert.match(text,/\p{Script=Han}/u)

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Web annotator",
-    "description": "Add notes and optional screenshots from the desktop sidebar browser to your draft. Select the component name to configure screenshots, timeouts and limits."
+    "title": "Smart Annotation",
+    "description": "Open Smart Annotation from the composer or document toolbar. Mark the active webpage, Office document, PDF, sheet, image or text, then append reviewed notes to your draft. Crops are opt-in. Native preview details vary. No file edits or automatic sending."
   }
 }

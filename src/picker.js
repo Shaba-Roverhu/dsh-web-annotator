@@ -6,6 +6,10 @@ export function picker(expected, key, action, arg) {
       !Number.isSafeInteger(arg.timeoutMs) || arg.timeoutMs <= 0)) {
     throw Error('Invalid picker options')
   }
+  // Text extraction is opt-out per run; only an explicit boolean false disables it.
+  if (action === 'start' && arg.extractText !== undefined && typeof arg.extractText !== 'boolean') {
+    throw Error('Invalid picker options')
+  }
   if (typeof window === 'undefined' || top !== window || location.href !== expected) throw Error('Wrong document')
 
   const slot = Symbol.for('shaba.web-annotator.picker')
@@ -18,6 +22,7 @@ export function picker(expected, key, action, arg) {
   // A late stop from an earlier run must never tear down its successor.
   active?.stop()
   const {mode, label} = arg
+  const extractText = arg.extractText !== false
   const region = mode === 'region'
   const controller = new AbortController()
   const events = {capture:true, passive:false, signal:controller.signal}
@@ -46,7 +51,10 @@ export function picker(expected, key, action, arg) {
   hint.textContent = label.slice(0, 120)
   shadow.append(frame, hint)
 
-  let anchor, selection, target, paint, expiry
+  let anchor, selection, target, paint, expiry, pending
+  // Snapshot of the scroll position and target geometry when the selection was made.
+  // A later mismatch means the page moved under the user: cancel instead of reporting stale coordinates.
+  let scroll, targetRect, hitPoint
   function stop() {
     controller.abort()
     clearTimeout(expiry)
@@ -56,12 +64,26 @@ export function picker(expected, key, action, arg) {
   }
   function poll() {
     // Dynamic pages can replace the target or move a field into the crop after pointerup.
-    if (!layer.isConnected || document.hidden || (target && !target.isConnected) ||
-        (selection && !selection.sensitive && sensitiveArea(selection.rect))) {
+    if (!layer.isConnected || document.hidden || moved() || (target && (!target.isConnected ||
+        document.elementsFromPoint(hitPoint.x,hitPoint.y).find(node=>node!==layer)!==target)) ||
+        (selection && !selection.sensitive && (sensitiveArea(selection.rect) ||
+          (target && JSON.stringify(describe(selection.rect,target))!==JSON.stringify(selection))))) {
       stop()
       return {status:'cancelled'}
     }
     return selection && paint == null ? {status:'selected', selection} : {status:'waiting'}
+  }
+  // Scroll and resize events already stop the run; this also catches programmatic scrolls
+  // dispatched before listeners attach, and elements moved by layout without a scroll event.
+  function moved() {
+    if (!selection) return false
+    if (scroll.x !== scrollX || scroll.y !== scrollY) return true
+    if (target && targetRect) {
+      const r = target.getBoundingClientRect()
+      return Math.abs(r.left - targetRect.left) > 1 || Math.abs(r.top - targetRect.top) > 1 ||
+        Math.abs(r.width - targetRect.width) > 1 || Math.abs(r.height - targetRect.height) > 1
+    }
+    return false
   }
 
   // Always crop inwards so edge pixels cannot expand a user-selected region.
@@ -73,6 +95,7 @@ export function picker(expected, key, action, arg) {
   }
   function draw(rect) {
     if (!rect) { frame.style.display = 'none'; return }
+    if (region) hint.textContent=rect.width+' × '+rect.height+' px · '+(pending?'点框内或 Enter 确认 · 方向键移动 · Shift 调尺寸 · 重新拖选 · Esc 取消':label)
     Object.assign(frame.style, {
       display:'block', left:rect.x+'px', top:rect.y+'px', width:rect.width+'px', height:rect.height+'px'
     })
@@ -134,18 +157,48 @@ export function picker(expected, key, action, arg) {
     if (sensitiveArea(rect)) return result
     if (el) {
       if (el.shadowRoot || el.localName.includes('-') || el.closest(privateNodes + ',script,style,noscript,template')) return result
-      const text = shortText(el)
+      // Turning off quoted text must never disable screening of an opted-in image.
+      const text = extractText || arg.checkImage ? shortText(el) : ''
       if (/@|https?:|(?:\d[\s-]?){7}|[a-z0-9_-]{28}|pass(?:word|code)|secret|token|验证码|密码|密钥/iu.test(text)) return result
       const style = getComputedStyle(el)
       result.tag = tagName(el)
       result.selector = selectorFor(el)
-      result.text = text
+      result.text = extractText ? text : ''
       result.style = {color:style.color.slice(0, 60), backgroundColor:style.backgroundColor.slice(0, 60), fontSize:style.fontSize.slice(0, 25)}
     }
     result.sensitive = false
     return result
   }
 
+  function commit(rect, el) {
+    target = el
+    scroll = {x:scrollX, y:scrollY}
+    targetRect = el ? el.getBoundingClientRect() : null
+    try { selection = describe(rect, el) } catch { stop(); return }
+    pending=null; hint.remove(); frame.remove()
+    // Keep the transparent shield until capture, but never bake guides into the crop.
+    paint = requestAnimationFrame(() => { paint = requestAnimationFrame(() => { paint = null }) })
+  }
+  function adjust(event) {
+    if (!event.isTrusted || event.isComposing) return
+    if (event.key==='Escape') { event.preventDefault(); event.stopImmediatePropagation(); stop(); return }
+    if (!pending || anchor || event.altKey || event.metaKey || event.ctrlKey) return
+    if (event.target?.isContentEditable || event.target?.closest?.('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]')) return
+    if (event.key==='Enter') { event.preventDefault(); event.stopImmediatePropagation(); return commit(pending) }
+    const dx=Number(event.key==='ArrowRight')-Number(event.key==='ArrowLeft')
+    const dy=Number(event.key==='ArrowDown')-Number(event.key==='ArrowUp')
+    if (!dx && !dy) return
+    event.preventDefault(); event.stopImmediatePropagation()
+    const r=pending, b={left:0,top:0,right:innerWidth,bottom:innerHeight}
+    if (event.shiftKey) {
+      r.width=Math.max(4,Math.min(b.right-r.x,r.width+dx))
+      r.height=Math.max(4,Math.min(b.bottom-r.y,r.height+dy))
+    } else {
+      r.x=Math.max(b.left,Math.min(b.right-r.width,r.x+dx))
+      r.y=Math.max(b.top,Math.min(b.bottom-r.height,r.y+dy))
+    }
+    draw(r)
+  }
   function intercept(event) {
     event.stopImmediatePropagation()
     event.preventDefault()
@@ -162,6 +215,14 @@ export function picker(expected, key, action, arg) {
     let el, rect
     if (region) {
       if (!anchor) return
+      if (pending && Math.hypot(x-anchor.x,y-anchor.y)<3) {
+        if (done) {
+          anchor=null
+          if (x>=pending.x && x<pending.x+pending.width && y>=pending.y && y<pending.y+pending.height) commit(pending)
+          else { pending=null; draw(null); hint.textContent=label }
+        }
+        return
+      }
       rect = bounds(Math.min(x, anchor.x), Math.min(y, anchor.y), Math.max(x, anchor.x), Math.max(y, anchor.y))
     } else {
       el = document.elementsFromPoint(x, y).find(node => node !== layer)
@@ -173,13 +234,10 @@ export function picker(expected, key, action, arg) {
     draw(rect)
     if (!done) return
     anchor = null
-    if (!rect || (region && (rect.width < 4 || rect.height < 4))) { draw(null); return }
-    target = el
-    try { selection = describe(rect, el) } catch { stop(); return }
-    hint.remove()
-    Object.assign(frame.style, {border:'3px solid #007b66', background:'transparent'})
-    // Wait for a painted frame and the trailing click before exposing the selection.
-    paint = requestAnimationFrame(() => { paint = requestAnimationFrame(() => { paint = null }) })
+    if (!rect || (region && (rect.width < 4 || rect.height < 4))) return draw(pending)
+    if (region && arg.adjustRegion===true) { pending=rect; return draw(rect) }
+    if (el) hitPoint={x,y}
+    commit(rect,el)
   }
 
   try {
@@ -188,12 +246,7 @@ export function picker(expected, key, action, arg) {
     for (const type of ['pointerdown','pointermove','pointerup','mousedown','mousemove','mouseup','click','dblclick','auxclick','contextmenu','dragstart']) {
       window.addEventListener(type, intercept, events)
     }
-    window.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      stop()
-    }, events)
+    window.addEventListener('keydown', adjust, events)
     for (const type of ['pointercancel','scroll','resize','pagehide','hashchange','popstate','visibilitychange']) {
       window.addEventListener(type, stop, events)
     }
