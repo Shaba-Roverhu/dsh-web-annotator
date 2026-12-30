@@ -1,6 +1,6 @@
 // Code, plain-text and rendered Markdown selection adapter for the document preview sidebar.
 // Selectors follow the installed documentpreview, code-viewer and markdown primitives
-// (0.4.0-rc.1): [data-textpreview-plain] rows, the CodeMirror 6 .cm-* structure that
+// (0.4.0 RCs and 0.4.1-alpha.1): legacy [data-textpreview-plain] rows, the CodeMirror 6 .cm-* structure that
 // mounts .cm-editor inside the viewer's editor div, and [data-document-markdown]. The
 // adapter reads only what the connected DOM exposes; it never reaches editor state,
 // Markdown source offsets or host internals.
@@ -131,7 +131,16 @@ function textRangeText(range, root) {
     // DOM blocks do not always carry a newline. Keep neighbouring blocks distinct, not inline styles.
     const nextRow = candidate.parentElement.closest(textRowSelector)
     if (nextRow && row && nextRow!==row && !row.contains(nextRow) && !nextRow.contains(row)) {
-      if (!text.endsWith('\n')) text += '\n'
+      // Empty CodeMirror lines have no text node. Count their mounted blocks, not gutter numbers.
+      if (row.matches('.cm-line') && nextRow.matches('.cm-line')) {
+        let line = row
+        do {
+          text += '\n'
+          line = line.nextElementSibling
+          if (!line?.matches('.cm-line') || !textInView(line) || textExcluded(line, root)) return ''
+          if (text.length >= textMaxChars) return textClean(text, textMaxChars)
+        } while (line !== nextRow)
+      } else if (!text.endsWith('\n')) text += '\n'
       row = nextRow
     }
     if (candidate === end) { text += end.data.slice(0, range.endOffset); break }
@@ -153,7 +162,7 @@ function textRangeInRoot(range, root) {
   return range
 }
 
-function textCmLineNumber(cmLine, editor) {
+function textCmCellForLine(cmLine, editor) {
   // CodeMirror numbers gutter cells by their own text; match a rendered line to the
   // cell that shares its top band: a wrapped (lineWrapping) line is taller than one
   // cell, so the line's first visual row names it, never its middle.
@@ -164,7 +173,6 @@ function textCmLineNumber(cmLine, editor) {
   if (!gutters.length) return null
   const lineRect = cmLine.getBoundingClientRect()
   if (!(lineRect.height > 0)) return null
-  const head = lineRect.top + Math.min(lineRect.height, 1) / 2
   let best = null, bestDistance = Infinity
   for (const cell of gutters) {
     const r = cell.getBoundingClientRect()
@@ -173,27 +181,27 @@ function textCmLineNumber(cmLine, editor) {
     // later line, however close its middle is.
     if (r.top > lineRect.top + 1 || r.bottom < lineRect.top) continue
     const distance = Math.abs(r.top - lineRect.top)
-    if (distance < bestDistance) { bestDistance = distance; best = cell }
+    // CodeMirror keeps an invisible width spacer in the number gutter.
+    if (distance <= 1 && distance < bestDistance && textInView(cell)) { bestDistance = distance; best = cell }
   }
-  if (!best || bestDistance > lineRect.height) return null
-  const value = Number.parseInt(best.textContent, 10)
-  return Number.isFinite(value) ? value : null
+  return best
+}
+
+function textCmLineNumber(cmLine, editor) {
+  const value = Number(textCmCellForLine(cmLine, editor)?.textContent)
+  return Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
 // Resolve the visible CodeMirror line that a gutter cell numbers.
 function textCmLineForCell(cell, editor) {
   const r = cell.getBoundingClientRect()
   if (!(r.height > 0)) return null
-  const middle = r.top + r.height / 2
   const lines = editor.querySelectorAll('.cm-line')
-  let best = null, bestDistance = Infinity
   for (const line of lines) {
     const lr = line.getBoundingClientRect()
-    if (!(lr.height > 0)) continue
-    const distance = Math.abs(lr.top + lr.height / 2 - middle)
-    if (distance < bestDistance) { bestDistance = distance; best = line }
+    if (Math.abs(lr.top - r.top) <= 1 && textInView(line) && textCmCellForLine(line, editor) === cell) return line
   }
-  return best && bestDistance <= r.height ? best : null
+  return null
 }
 
 function textMdCodeBlockOf(node) {
@@ -416,10 +424,17 @@ function textRegionRows(root, client) {
 // A region is geometric: never quote text outside it, even on a partially covered line.
 function textRegionText(root, client, rows) {
   const parts=[]
+  let previous
   let remaining=textMaxChars
   for (const row of rows.slice(0,400)) {
     const box=row.getBoundingClientRect()
     if (box.left<client.left || box.top<client.top || box.bottom>client.bottom || box.right>client.right) continue
+    // Unlike the legacy plain-text renderer, CodeMirror does not append a newline to rows.
+    if (parts.length && row.matches('.cm-line')) {
+      if (previous.nextElementSibling !== row) return undefined
+      parts.push('\n'); remaining--
+    }
+    previous=row
     const text=textVisibleText(row,root).slice(0,remaining)
     parts.push(text); remaining-=text.length
     if (remaining<=0) break
@@ -467,7 +482,7 @@ export const textAdapter = {
   },
   hint(target) {
     const kind = target && textIsElement(target.root) ? textKindOf(target.root) : null
-    if (kind === 'code') return '代码：点选代码行或行号栏、拖选文字，或框选区域；行号来自编辑器行号栏'
+    if (kind === 'code') return (target.type || '代码')+'：点选行或行号、拖选文字，或框选区域；行号来自代码查看器。'
     if (kind === 'markdown') return 'Markdown：点选段落或代码块，拖选渲染后的文字；不还原 Markdown 源格式'
     return '文本：点选行或拖选文字，行号为真实源行'
   },
@@ -486,14 +501,16 @@ export const textAdapter = {
     return parts.filter(Boolean).join('|') || null
   },
   select(target, gesture, options) {
-    const root = target && target.root
+    const body = target?.root
+    // Status paragraphs, find controls and the copy toolbar are not part of the file.
+    const root = body?.querySelector?.('.cm-scroller') || body
     if (!textIsElement(root) || !gesture || typeof gesture !== 'object') return null
     const mode = gesture.kind
     if (!['element', 'region', 'text'].includes(mode)) return null
     const rootRect = root.getBoundingClientRect()
     const bounds = textClampRect(rootRect, rootRect)
     if (!bounds) return null
-    const renderer = textKindOf(root) || target.renderer || 'text'
+    const renderer = textKindOf(body) || target.renderer || 'text'
     const extract = !(options && options.extractText === false)
     let selection = null
     if (mode === 'region') selection = textSelectRegion(root, rootRect, bounds, gesture, renderer, options, extract)
@@ -554,13 +571,14 @@ function textSelectElement(root, rootRect, bounds, gesture, renderer, options, e
     const editor = el.closest('.cm-editor')
     const cell = el.matches('.cm-gutterElement') ? el : null
     const line = cell && editor ? textCmLineForCell(cell, editor) : null
-    const details = textDetailsLine(line ? textCmLineNumber(line, editor) : textCmLineNumber(cell, editor), null, null)
+    if (!line) return null
+    const details = textDetailsLine(textCmLineNumber(line, editor), null, null)
     details.编辑器 = 'CodeMirror'
     if (renderer) details.渲染 = renderer
     const selection = {kind:'element', ...textSelectionRect(client, rootRect), details,
-      warning:'点选的是行号栏，按可见代码行定位'}
+      warning:'点选的是行号栏，按可见正文行定位'}
     if (extract) {
-      const text = line ? textVisibleText(line, root) : (cell ? textClean(cell.textContent, 16) : '')
+      const text = textVisibleText(line, root)
       if (text) selection.text = text
     }
     return selection

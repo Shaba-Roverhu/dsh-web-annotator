@@ -17,6 +17,8 @@ export const labels = {
   choosePreview:'请先选中右侧的文档、图片或网页。',
   changed:'文件已更改或无法核对，请重新加载预览再标注。',
   notReady:'预览正在加载，请稍后重新打开标注。',
+  viewerFailed:'代码查看器加载失败，请重新打开文件并确认宿主已启用代码查看器。',
+  recheck:'重新检查预览',
   noSelection:'请在当前预览中选择有效内容后重试。',
   cell:'标注当前单元格',
   textPick:'文本标注',
@@ -121,14 +123,15 @@ export function makePanel(React, ctx, stylesheet, drafts, config, controls, crea
     const sidebar = ctx.sidebarRight
     const origin = useRef(null), opener = useRef(null), live = useRef(null)
     const [target,setTarget]=useState(null)
-    const [failure,setFailure]=useState('')
+    const [failure,setFailure]=useState(null)
     const errorText=e=>e?.notice || t(Object.hasOwn(labels,e?.message) ? e.message : 'unavailable')
+    const recheck=failure?.message==='viewerFailed' || failure?.message==='notReady'
     function inspectTarget(source) {
       try {
         const next = resolvePreview(ctx,sessionId)
         if (source && source.closest('[data-dockkit-content]')!==next.body) throw Error('inactive')
-        setFailure(''); setTarget(next)
-      } catch(e) { setTarget(null); setFailure(errorText(e)) }
+        setFailure(null); setTarget(next)
+      } catch(e) { setTarget(null); setFailure(e) }
     }
     function update(items, editor = null) {
       if (items.length || editor) drafts.set(sessionId, {notes:items,editing:editor})
@@ -289,7 +292,7 @@ export function makePanel(React, ctx, stylesheet, drafts, config, controls, crea
       editing.file && h('div',{className:'wa-preview'},h(Thumbnail,{file:editing.file,t}),
         btn(t('removeImage'),()=>update(notes,{...editing,file:null}),'wa-link')),
       editing.selection.sensitive ? h('small',null,t('sensitive')) : editing.skipped && !info ? h('small',null,t('skipped')) : null,
-      retryHint && retryHint!==info && h('small',{role:'status'},failure || retryHint),
+      retryHint && retryHint!==info && h('small',{role:'status'},failure ? errorText(failure) : retryHint),
       h('div',{className:'wa-row wa-retry'},
         btn(t('reselect'),()=>start(editing.selection.kind,notes,editing,false,true),'wa-link',{disabled:!!retryHint,title:retryHint}),
         target?.canCapture && !editing.selection.sensitive && btn(t('recapture'),()=>start(editing.selection.kind,notes,editing,true,true),'wa-link',{disabled:!!retryHint,title:retryHint})),
@@ -317,9 +320,10 @@ export function makePanel(React, ctx, stylesheet, drafts, config, controls, crea
       target && h('div',{className:'wa-options'},
         target.modes.includes('region') && h('label',{className:'wa-check'},h('input',{type:'checkbox',checked:adjust,onChange:e=>setAdjust(e.target.checked)}),t('adjust')),
         h('label',{className:'wa-check'},h('input',{type:'checkbox',checked:repeat,onChange:e=>setRepeat(e.target.checked)}),t('repeat'))),
-      !target && h('div',{className:'wa-empty'},h('p',null,failure||t('hint')),
-        h('p',null,t('toolbarHelp')),
-        btn(t('open'),()=>{ try {sidebar.openTab('browser');dismiss()} catch {setInfo(t('unavailable'))} },'wa-link')),
+      !target && h('div',{className:'wa-empty'},h('p',{role:'status'},failure?errorText(failure):t('hint')),
+        !recheck && h('p',null,t('toolbarHelp')),
+        recheck ? btn(t('recheck'),()=>reveal(),'wa-link')
+          : btn(t('open'),()=>{ try {sidebar.openTab('browser');dismiss()} catch {setInfo(t('unavailable'))} },'wa-link')),
       open && notes.length>0 && h('ol',null,checkedNotes(ctx,sessionId,notes).map((n,index)=>h('li',{key:n.id},
         h('div',{className:'wa-note'},btn(index+1,()=>jump(n,index),'wa-index',{disabled:!n.link || !!n.stale || !!n.unverified,
           'aria-label':t('locate',{index:String(index+1)}),title:n.link?t('locate',{index:String(index+1)}):t('noAnchor')}),h('span',null,n.comment)),meta(n),

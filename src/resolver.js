@@ -19,7 +19,11 @@ export function previewType(renderer, ext) {
     if (['xls','xlsx'].includes(ext)) return 'Excel'
   }
   if (renderer === 'excel') return ['csv','tsv'].includes(ext) ? ext.toUpperCase() : 'Excel'
-  if (renderer === 'text' && ['md','markdown'].includes(ext)) return 'Markdown 源码'
+  // Newer DSH routes ordinary text and the Markdown source view through /code.
+  if (renderer === 'text' || renderer === 'code') {
+    if (['md','markdown'].includes(ext)) return 'Markdown 源码'
+    if (['txt','text','log'].includes(ext)) return '文本'
+  }
   return new Map([['code','代码'],['markdown','Markdown'],['text','文本'],['pdf','PDF'],['image','图片'],['html','HTML']]).get(renderer) || '文档'
 }
 

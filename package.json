@@ -1,6 +1,6 @@
 {
   "name": "@shabahu/dsh-web-annotator",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Smart annotation for DSH web, Office, PDF, spreadsheet, image and text previews. Append comments and optional local crops to the current draft.",
   "license": "MIT",
   "author": "Shaba-Roverhu",

@@ -20,6 +20,10 @@ class TextElement {
     this.classList = {contains: c => (this.attrs.class || '').split(/\s+/).includes(c)}
   }
   get className() { return this.attrs.class || '' }
+  get nextElementSibling() {
+    const nodes=this.parentElement?.children || []
+    return nodes[nodes.indexOf(this)+1] || null
+  }
   get id() { return this.attrs.id || '' }
   getAttribute(name) { return name in this.attrs ? String(this.attrs[name]) : null }
   hasAttribute(name) { return name in this.attrs }
@@ -329,6 +333,52 @@ test('chrome elements are rejected and never contribute text', () => {
   assert.equal(textAdapter.select({root:body}, {kind:'element', element:more, rect:{}}, {}), null)
   const outside = el(doc, 'div', {}, {}, 'outside')
   assert.equal(textAdapter.select({root:body}, {kind:'element', element:outside, rect:{}}, {}), null)
+})
+
+test('the shared viewer quotes complete rows with newlines, including blank lines',()=>{
+  const {body,lines}=codeBody(makeDoc())
+  const select=()=>textAdapter.select({root:body},{kind:'region',rect:{x:40,y:60,width:460,height:60}},{})
+  assert.equal(select().text,'const a = 1\nconst bb = 2\nreturn a + bb')
+  lines[1].children=[]
+  assert.equal(select().text,'const a = 1\n\nreturn a + bb')
+  assert.match(textAdapter.hint({root:body,type:'文本'}),/文本/)
+})
+test('drag selection across an empty viewer row preserves the blank line',()=>{
+  const {body,lines}=codeBody(makeDoc());lines[1].children=[]
+  const r=range(lines[0].children[2],1,lines[2].children[0],6)
+  const s=textAdapter.select({root:body},{kind:'text',range:r},{})
+  assert.equal(s.text,'= 1\n\nreturn');assert.equal(s.details.结束行,43)
+})
+test('the shared viewer never bridges an unmounted line gap as contiguous text',()=>{
+  const doc=makeDoc(),{body,content,lines}=codeBody(doc)
+  const gap=el(doc,'div',{class:'cm-gap'},{left:40,top:80,width:460,height:20})
+  gap.parentElement=content;content.children[1]=gap
+  const r=range(lines[0].children[2],1,lines[2].children[0],6)
+  assert.equal(textAdapter.select({root:body},{kind:'text',range:r},{}),null)
+  const region=textAdapter.select({root:body},{kind:'region',rect:{x:40,y:60,width:460,height:60}},{})
+  assert.equal(region.text,undefined);assert.match(region.warning,/只记录位置/)
+})
+
+test('a hidden CodeMirror width spacer cannot supply a source line number',()=>{
+  const doc=makeDoc(),{body,lines,numbers}=codeBody(doc)
+  const spacer=el(doc,'div',{class:'cm-gutterElement'},numbers.children[0].rect,'999')
+  spacer.parentElement=numbers;numbers.children.unshift(spacer)
+  doc.defaultView.getComputedStyle=n=>({visibility:n===spacer?'hidden':'visible'})
+  const s=textAdapter.select({root:body},{kind:'element',element:lines[0]},{})
+  assert.equal(s.details.行,41)
+  assert.equal(textAdapter.select({root:body},{kind:'element',element:spacer},{}),null)
+})
+test('an orphaned line number cannot quote an adjacent row or the number itself',()=>{
+  const {body,numbers,content}=codeBody(makeDoc())
+  const cell=numbers.children[1];content.children.splice(1,1)
+  assert.equal(textAdapter.select({root:body},{kind:'element',element:cell},{}),null)
+})
+test('viewer notices and find panels are not part of a plain text selection',()=>{
+  const doc=makeDoc(),{body,viewer,lines}=codeBody(doc)
+  const alert=el(doc,'p',{role:'status'},{left:0,top:0,width:300,height:20},'copy failed');viewer.append(alert)
+  const r=range(alert.children[0],0,lines[1].children[0],5)
+  assert.equal(textAdapter.select({root:body},{kind:'text',range:r},{}),null)
+  assert.equal(textAdapter.select({root:body},{kind:'element',element:alert},{}),null)
 })
 
 test('CodeMirror element mode resolves the line number from the gutter and marks the editor', () => {

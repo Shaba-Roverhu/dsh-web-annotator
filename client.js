@@ -702,7 +702,11 @@ window.__ModuleLoader__.load({
           if (['xls','xlsx'].includes(ext)) return 'Excel'
         }
         if (renderer === 'excel') return ['csv','tsv'].includes(ext) ? ext.toUpperCase() : 'Excel'
-        if (renderer === 'text' && ['md','markdown'].includes(ext)) return 'Markdown 源码'
+        // Newer DSH routes ordinary text and the Markdown source view through /code.
+        if (renderer === 'text' || renderer === 'code') {
+          if (['md','markdown'].includes(ext)) return 'Markdown 源码'
+          if (['txt','text','log'].includes(ext)) return '文本'
+        }
         return new Map([['code','代码'],['markdown','Markdown'],['text','文本'],['pdf','PDF'],['image','图片'],['html','HTML']]).get(renderer) || '文档'
       }
 
@@ -2204,7 +2208,7 @@ window.__ModuleLoader__.load({
     modules.text = (()=>{
       // Code, plain-text and rendered Markdown selection adapter for the document preview sidebar.
       // Selectors follow the installed documentpreview, code-viewer and markdown primitives
-      // (0.4.0-rc.1): [data-textpreview-plain] rows, the CodeMirror 6 .cm-* structure that
+      // (0.4.0 RCs and 0.4.1-alpha.1): legacy [data-textpreview-plain] rows, the CodeMirror 6 .cm-* structure that
       // mounts .cm-editor inside the viewer's editor div, and [data-document-markdown]. The
       // adapter reads only what the connected DOM exposes; it never reaches editor state,
       // Markdown source offsets or host internals.
@@ -2335,7 +2339,16 @@ window.__ModuleLoader__.load({
           // DOM blocks do not always carry a newline. Keep neighbouring blocks distinct, not inline styles.
           const nextRow = candidate.parentElement.closest(textRowSelector)
           if (nextRow && row && nextRow!==row && !row.contains(nextRow) && !nextRow.contains(row)) {
-            if (!text.endsWith('\n')) text += '\n'
+            // Empty CodeMirror lines have no text node. Count their mounted blocks, not gutter numbers.
+            if (row.matches('.cm-line') && nextRow.matches('.cm-line')) {
+              let line = row
+              do {
+                text += '\n'
+                line = line.nextElementSibling
+                if (!line?.matches('.cm-line') || !textInView(line) || textExcluded(line, root)) return ''
+                if (text.length >= textMaxChars) return textClean(text, textMaxChars)
+              } while (line !== nextRow)
+            } else if (!text.endsWith('\n')) text += '\n'
             row = nextRow
           }
           if (candidate === end) { text += end.data.slice(0, range.endOffset); break }
@@ -2357,7 +2370,7 @@ window.__ModuleLoader__.load({
         return range
       }
 
-      function textCmLineNumber(cmLine, editor) {
+      function textCmCellForLine(cmLine, editor) {
         // CodeMirror numbers gutter cells by their own text; match a rendered line to the
         // cell that shares its top band: a wrapped (lineWrapping) line is taller than one
         // cell, so the line's first visual row names it, never its middle.
@@ -2368,7 +2381,6 @@ window.__ModuleLoader__.load({
         if (!gutters.length) return null
         const lineRect = cmLine.getBoundingClientRect()
         if (!(lineRect.height > 0)) return null
-        const head = lineRect.top + Math.min(lineRect.height, 1) / 2
         let best = null, bestDistance = Infinity
         for (const cell of gutters) {
           const r = cell.getBoundingClientRect()
@@ -2377,27 +2389,27 @@ window.__ModuleLoader__.load({
           // later line, however close its middle is.
           if (r.top > lineRect.top + 1 || r.bottom < lineRect.top) continue
           const distance = Math.abs(r.top - lineRect.top)
-          if (distance < bestDistance) { bestDistance = distance; best = cell }
+          // CodeMirror keeps an invisible width spacer in the number gutter.
+          if (distance <= 1 && distance < bestDistance && textInView(cell)) { bestDistance = distance; best = cell }
         }
-        if (!best || bestDistance > lineRect.height) return null
-        const value = Number.parseInt(best.textContent, 10)
-        return Number.isFinite(value) ? value : null
+        return best
+      }
+
+      function textCmLineNumber(cmLine, editor) {
+        const value = Number(textCmCellForLine(cmLine, editor)?.textContent)
+        return Number.isSafeInteger(value) && value > 0 ? value : null
       }
 
       // Resolve the visible CodeMirror line that a gutter cell numbers.
       function textCmLineForCell(cell, editor) {
         const r = cell.getBoundingClientRect()
         if (!(r.height > 0)) return null
-        const middle = r.top + r.height / 2
         const lines = editor.querySelectorAll('.cm-line')
-        let best = null, bestDistance = Infinity
         for (const line of lines) {
           const lr = line.getBoundingClientRect()
-          if (!(lr.height > 0)) continue
-          const distance = Math.abs(lr.top + lr.height / 2 - middle)
-          if (distance < bestDistance) { bestDistance = distance; best = line }
+          if (Math.abs(lr.top - r.top) <= 1 && textInView(line) && textCmCellForLine(line, editor) === cell) return line
         }
-        return best && bestDistance <= r.height ? best : null
+        return null
       }
 
       function textMdCodeBlockOf(node) {
@@ -2620,10 +2632,17 @@ window.__ModuleLoader__.load({
       // A region is geometric: never quote text outside it, even on a partially covered line.
       function textRegionText(root, client, rows) {
         const parts=[]
+        let previous
         let remaining=textMaxChars
         for (const row of rows.slice(0,400)) {
           const box=row.getBoundingClientRect()
           if (box.left<client.left || box.top<client.top || box.bottom>client.bottom || box.right>client.right) continue
+          // Unlike the legacy plain-text renderer, CodeMirror does not append a newline to rows.
+          if (parts.length && row.matches('.cm-line')) {
+            if (previous.nextElementSibling !== row) return undefined
+            parts.push('\n'); remaining--
+          }
+          previous=row
           const text=textVisibleText(row,root).slice(0,remaining)
           parts.push(text); remaining-=text.length
           if (remaining<=0) break
@@ -2671,7 +2690,7 @@ window.__ModuleLoader__.load({
         },
         hint(target) {
           const kind = target && textIsElement(target.root) ? textKindOf(target.root) : null
-          if (kind === 'code') return '代码：点选代码行或行号栏、拖选文字，或框选区域；行号来自编辑器行号栏'
+          if (kind === 'code') return (target.type || '代码')+'：点选行或行号、拖选文字，或框选区域；行号来自代码查看器。'
           if (kind === 'markdown') return 'Markdown：点选段落或代码块，拖选渲染后的文字；不还原 Markdown 源格式'
           return '文本：点选行或拖选文字，行号为真实源行'
         },
@@ -2690,14 +2709,16 @@ window.__ModuleLoader__.load({
           return parts.filter(Boolean).join('|') || null
         },
         select(target, gesture, options) {
-          const root = target && target.root
+          const body = target?.root
+          // Status paragraphs, find controls and the copy toolbar are not part of the file.
+          const root = body?.querySelector?.('.cm-scroller') || body
           if (!textIsElement(root) || !gesture || typeof gesture !== 'object') return null
           const mode = gesture.kind
           if (!['element', 'region', 'text'].includes(mode)) return null
           const rootRect = root.getBoundingClientRect()
           const bounds = textClampRect(rootRect, rootRect)
           if (!bounds) return null
-          const renderer = textKindOf(root) || target.renderer || 'text'
+          const renderer = textKindOf(body) || target.renderer || 'text'
           const extract = !(options && options.extractText === false)
           let selection = null
           if (mode === 'region') selection = textSelectRegion(root, rootRect, bounds, gesture, renderer, options, extract)
@@ -2758,13 +2779,14 @@ window.__ModuleLoader__.load({
           const editor = el.closest('.cm-editor')
           const cell = el.matches('.cm-gutterElement') ? el : null
           const line = cell && editor ? textCmLineForCell(cell, editor) : null
-          const details = textDetailsLine(line ? textCmLineNumber(line, editor) : textCmLineNumber(cell, editor), null, null)
+          if (!line) return null
+          const details = textDetailsLine(textCmLineNumber(line, editor), null, null)
           details.编辑器 = 'CodeMirror'
           if (renderer) details.渲染 = renderer
           const selection = {kind:'element', ...textSelectionRect(client, rootRect), details,
-            warning:'点选的是行号栏，按可见代码行定位'}
+            warning:'点选的是行号栏，按可见正文行定位'}
           if (extract) {
-            const text = line ? textVisibleText(line, root) : (cell ? textClean(cell.textContent, 16) : '')
+            const text = textVisibleText(line, root)
             if (text) selection.text = text
           }
           return selection
@@ -3344,6 +3366,7 @@ window.__ModuleLoader__.load({
           if (!base.root.firstElementChild || base.root.querySelector('[data-document-loading]')) throw Error('notReady')
         }
         const target=detectCapabilities(base)
+        if (target.adapter===regionAdapter && target.renderer==='code' && target.root.querySelector(':scope > p[role="alert"]')) throw Error('viewerFailed')
         if (target.adapter===regionAdapter && ['pdf','office','image','excel','code','markdown','text'].includes(target.renderer)) throw Error('notReady')
         if (target.renderer==='html' && target.surface.tagName!=='IFRAME') throw Error('notReady')
         target.instance=instanceOf(target,target.adapter)
@@ -3441,7 +3464,7 @@ window.__ModuleLoader__.load({
           }
           if (!s.space || s.space==='client') s.space=({office:'原生文档',image:'原始图片',pdf:'页面',sheet:'表格视口',text:'预览内容'})[adapter.id]+'（像素）'
           if (!options.extractText || s.sensitive) { delete s.text; delete s.context }
-          if (s.details?.渲染) s.details.渲染=({code:'代码',text:'文本',markdown:'渲染后的 Markdown'})[s.details.渲染] || target.type
+          if (s.details?.渲染) s.details.渲染=({code:'代码查看器',text:'文本',markdown:'渲染后的 Markdown'})[s.details.渲染] || target.type
           if (adapter.id==='sheet' && !s.normalized && s.position) {
             const b=surface.getBoundingClientRect(),p=s.position
             if (b.width>0 && b.height>0) s.normalized={x:p.x/b.width,y:p.y/b.height,width:p.width/b.width,height:p.height/b.height}
@@ -3495,6 +3518,8 @@ window.__ModuleLoader__.load({
         choosePreview:'请先选中右侧的文档、图片或网页。',
         changed:'文件已更改或无法核对，请重新加载预览再标注。',
         notReady:'预览正在加载，请稍后重新打开标注。',
+        viewerFailed:'代码查看器加载失败，请重新打开文件并确认宿主已启用代码查看器。',
+        recheck:'重新检查预览',
         noSelection:'请在当前预览中选择有效内容后重试。',
         cell:'标注当前单元格',
         textPick:'文本标注',
@@ -3599,14 +3624,15 @@ window.__ModuleLoader__.load({
           const sidebar = ctx.sidebarRight
           const origin = useRef(null), opener = useRef(null), live = useRef(null)
           const [target,setTarget]=useState(null)
-          const [failure,setFailure]=useState('')
+          const [failure,setFailure]=useState(null)
           const errorText=e=>e?.notice || t(Object.hasOwn(labels,e?.message) ? e.message : 'unavailable')
+          const recheck=failure?.message==='viewerFailed' || failure?.message==='notReady'
           function inspectTarget(source) {
             try {
               const next = resolvePreview(ctx,sessionId)
               if (source && source.closest('[data-dockkit-content]')!==next.body) throw Error('inactive')
-              setFailure(''); setTarget(next)
-            } catch(e) { setTarget(null); setFailure(errorText(e)) }
+              setFailure(null); setTarget(next)
+            } catch(e) { setTarget(null); setFailure(e) }
           }
           function update(items, editor = null) {
             if (items.length || editor) drafts.set(sessionId, {notes:items,editing:editor})
@@ -3767,7 +3793,7 @@ window.__ModuleLoader__.load({
             editing.file && h('div',{className:'wa-preview'},h(Thumbnail,{file:editing.file,t}),
               btn(t('removeImage'),()=>update(notes,{...editing,file:null}),'wa-link')),
             editing.selection.sensitive ? h('small',null,t('sensitive')) : editing.skipped && !info ? h('small',null,t('skipped')) : null,
-            retryHint && retryHint!==info && h('small',{role:'status'},failure || retryHint),
+            retryHint && retryHint!==info && h('small',{role:'status'},failure ? errorText(failure) : retryHint),
             h('div',{className:'wa-row wa-retry'},
               btn(t('reselect'),()=>start(editing.selection.kind,notes,editing,false,true),'wa-link',{disabled:!!retryHint,title:retryHint}),
               target?.canCapture && !editing.selection.sensitive && btn(t('recapture'),()=>start(editing.selection.kind,notes,editing,true,true),'wa-link',{disabled:!!retryHint,title:retryHint})),
@@ -3795,9 +3821,10 @@ window.__ModuleLoader__.load({
             target && h('div',{className:'wa-options'},
               target.modes.includes('region') && h('label',{className:'wa-check'},h('input',{type:'checkbox',checked:adjust,onChange:e=>setAdjust(e.target.checked)}),t('adjust')),
               h('label',{className:'wa-check'},h('input',{type:'checkbox',checked:repeat,onChange:e=>setRepeat(e.target.checked)}),t('repeat'))),
-            !target && h('div',{className:'wa-empty'},h('p',null,failure||t('hint')),
-              h('p',null,t('toolbarHelp')),
-              btn(t('open'),()=>{ try {sidebar.openTab('browser');dismiss()} catch {setInfo(t('unavailable'))} },'wa-link')),
+            !target && h('div',{className:'wa-empty'},h('p',{role:'status'},failure?errorText(failure):t('hint')),
+              !recheck && h('p',null,t('toolbarHelp')),
+              recheck ? btn(t('recheck'),()=>reveal(),'wa-link')
+                : btn(t('open'),()=>{ try {sidebar.openTab('browser');dismiss()} catch {setInfo(t('unavailable'))} },'wa-link')),
             open && notes.length>0 && h('ol',null,checkedNotes(ctx,sessionId,notes).map((n,index)=>h('li',{key:n.id},
               h('div',{className:'wa-note'},btn(index+1,()=>jump(n,index),'wa-index',{disabled:!n.link || !!n.stale || !!n.unverified,
                 'aria-label':t('locate',{index:String(index+1)}),title:n.link?t('locate',{index:String(index+1)}):t('noAnchor')}),h('span',null,n.comment)),meta(n),

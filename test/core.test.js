@@ -60,6 +60,25 @@ test('resource parsing rejects a foreign session, missing file and malformed pat
 test('office, rendered vs plain Markdown and delimited formats keep their identity',()=>{
   for (const [renderer,ext,type] of [['office','docx','Word'],['office','ppt','PowerPoint'],['office','xlsx','Excel'],['text','md','Markdown 源码'],['markdown','md','Markdown'],['excel','csv','CSV'],['excel','tsv','TSV']]) assert.equal(previewType(renderer,ext),type)
 })
+test('the shared code viewer preserves plain text and Markdown source identities',()=>{
+  for (const renderer of ['text','code']) {
+    for (const ext of ['md','markdown']) assert.equal(previewType(renderer,ext),'Markdown 源码')
+    for (const ext of ['txt','log','text']) assert.equal(previewType(renderer,ext),'文本')
+  }
+  assert.equal(previewType('code','js'),'代码')
+  assert.equal(previewType('markdown','md'),'Markdown')
+})
+test('a failed code viewer is not a pending load or a selectable error paragraph',()=>{
+  const f=preview();f.frame.dataset.documentPreview='@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
+  f.root.querySelector=s=>s.includes('data-code-viewer-loading')?{}:null
+  assert.throws(f.resolve,/notReady/)
+  f.root.querySelector=s=>s.includes('role="alert"')?{}:null
+  assert.throws(f.resolve,/viewerFailed/)
+  assert.match(labels.viewerFailed,/代码查看器/)
+  f.frame.dataset.documentPreview='@deepseek-ai/dsh-client-ui-sidebar-documentpreview/pdf'
+  assert.throws(f.resolve,/notReady/)
+})
+
 test('active tab, owner, pane, metadata and single visible occurrence must all agree',()=>{
   for (const change of [f=>f.state.current='other',f=>f.state.mounted='b',f=>f.state.visible=false,f=>f.tab.sessionId='b',f=>f.body.dataset.dockkitContent='other',f=>f.side.dataset.sidebarRightSession='b',f=>f.doc.querySelectorAll=()=>[f.frame,f.frame],f=>f.frame.hide=true,f=>f.frame.changed=true,f=>f.meta.status='failed',f=>f.surface.isConnected=false,f=>f.root.isConnected=false]) {
     const f=preview();change(f);assert.throws(f.resolve,undefined,String(change))
@@ -105,8 +124,9 @@ test('adapter errors do not cross into a hidden preview',()=>{
 })
 
 // Synchronous hook/DOM double: exercise the real panel handlers, not a visual or Electron test.
-function panelHarness(t) {
+function panelHarness(t,setup) {
   const f=preview(), hooks=[], layouts=[], effects=[], cleanup=[], controls=panelControls(), drafts=new Map()
+  setup?.(f)
   let i=0, shown=false, tree, inserted=[]
   const react={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
     useState(initial){const j=i++;if (!(j in hooks)) hooks[j]=initial;return [hooks[j],v=>{hooks[j]=v}]},
@@ -140,6 +160,16 @@ function panelHarness(t) {
   async function finish(p) { f.finish();f.win.emit('keydown',{key:'Enter'});await p;await new Promise(resolve=>setImmediate(resolve));render() }
   return {f,drafts,render,button,change,click,check,finish,inserted,notes:()=>drafts.get('a')?.notes,edit:()=>drafts.get('a')?.editing}
 }
+test('checking a failed viewer again uses the same document, not a new browser tab',t=>{
+  const p=panelHarness(t,f=>{
+    f.frame.dataset.documentPreview='@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
+    f.root.querySelector=s=>s.includes('role="alert"')?{}:null
+  })
+  assert.throws(()=>p.button(labels.open),/missing/)
+  p.f.frame.dataset.documentPreview='@deepseek-ai/dsh-client-ui-sidebar-documentpreview/html'
+  p.f.root.querySelector=s=>s.includes('iframe[')?p.f.surface:null
+  p.click('重新检查预览');assert.ok(p.button(labels.region));assert.deepEqual(p.inserted,[])
+})
 test('panel continuous selection uses fresh items; ordering and edit survive cancelled reselection',async t=>{
   const p=panelHarness(t);p.check(labels.repeat);await p.finish(p.click(labels.region))
   p.change('input','右下角');p.change('textarea','甲');p.click(labels.save)

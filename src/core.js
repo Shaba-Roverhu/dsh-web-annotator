@@ -77,6 +77,7 @@ export function resolvePreview(ctx,sessionId,doc=document) {
     if (!base.root.firstElementChild || base.root.querySelector('[data-document-loading]')) throw Error('notReady')
   }
   const target=detectCapabilities(base)
+  if (target.adapter===regionAdapter && target.renderer==='code' && target.root.querySelector(':scope > p[role="alert"]')) throw Error('viewerFailed')
   if (target.adapter===regionAdapter && ['pdf','office','image','excel','code','markdown','text'].includes(target.renderer)) throw Error('notReady')
   if (target.renderer==='html' && target.surface.tagName!=='IFRAME') throw Error('notReady')
   target.instance=instanceOf(target,target.adapter)
@@ -174,7 +175,7 @@ export async function pickAnnotation(ctx, target, mode, label, options, signal) 
     }
     if (!s.space || s.space==='client') s.space=({office:'原生文档',image:'原始图片',pdf:'页面',sheet:'表格视口',text:'预览内容'})[adapter.id]+'（像素）'
     if (!options.extractText || s.sensitive) { delete s.text; delete s.context }
-    if (s.details?.渲染) s.details.渲染=({code:'代码',text:'文本',markdown:'渲染后的 Markdown'})[s.details.渲染] || target.type
+    if (s.details?.渲染) s.details.渲染=({code:'代码查看器',text:'文本',markdown:'渲染后的 Markdown'})[s.details.渲染] || target.type
     if (adapter.id==='sheet' && !s.normalized && s.position) {
       const b=surface.getBoundingClientRect(),p=s.position
       if (b.width>0 && b.height>0) s.normalized={x:p.x/b.width,y:p.y/b.height,width:p.width/b.width,height:p.height/b.height}
